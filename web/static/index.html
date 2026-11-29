@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700&family=Source+Sans+3:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/static/styles.css?v=20261123xlsx" />
+  <link rel="stylesheet" href="/static/styles.css?v=20261129journal" />
 </head>
 <body>
   <header class="topbar">
@@ -32,6 +32,7 @@
       <button type="button" class="nav-link" data-nav="aliases">Алиасы работ</button>
       <button type="button" class="nav-link" data-nav="settings">Настройки</button>
       <button type="button" class="nav-link" data-nav="excel-log">Лог Excel</button>
+      <button type="button" class="nav-link" data-nav="journal">Журнал</button>
       <button type="button" class="nav-link" data-nav="db">База</button>
       <button type="button" class="nav-link" data-nav="help">Инструкция</button>
     </nav>
@@ -347,6 +348,44 @@
           </thead>
           <tbody id="excelLogBody">
             <tr class="empty-row"><td colspan="6">Нет записей</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- ЖУРНАЛ -->
+    <section class="view" id="view-journal">
+      <div class="view-head">
+        <div>
+          <h1>Журнал</h1>
+          <p class="lead">Запуск и остановка, заходы на страницу, время выполнения запросов и таймауты.</p>
+        </div>
+        <button type="button" class="btn outline" id="btnJournalRefresh">Обновить</button>
+      </div>
+      <div class="btn-row journal-filters" id="journalFilters">
+        <button type="button" class="btn outline active" data-journal-kind="">Все</button>
+        <button type="button" class="btn outline" data-journal-kind="startup">Запуск</button>
+        <button type="button" class="btn outline" data-journal-kind="visit">Заходы</button>
+        <button type="button" class="btn outline" data-journal-kind="request">Запросы</button>
+        <button type="button" class="btn outline" data-journal-kind="timeout">Таймауты</button>
+        <button type="button" class="btn outline" data-journal-kind="error">Ошибки</button>
+      </div>
+      <p class="hint" id="journalStatus"></p>
+      <div class="table-wrap full">
+        <table class="data-table" id="journalTable">
+          <thead>
+            <tr>
+              <th>Время</th>
+              <th>Событие</th>
+              <th>Запрос</th>
+              <th>Статус</th>
+              <th>Время выполнения</th>
+              <th>Откуда</th>
+              <th>Сообщение</th>
+            </tr>
+          </thead>
+          <tbody id="journalBody">
+            <tr class="empty-row"><td colspan="7">Нет записей</td></tr>
           </tbody>
         </table>
       </div>
@@ -881,6 +920,6 @@
     </div>
   </div>
 
-  <script src="/static/app.js?v=20261123xlsx"></script>
+  <script src="/static/app.js?v=20261129journal"></script>
 </body>
 </html>

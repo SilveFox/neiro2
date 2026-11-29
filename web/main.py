@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import json
 import logging
+import time
+from contextlib import asynccontextmanager
 from datetime import date
 from pathlib import Path
 from typing import Any
@@ -14,6 +16,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from core import config
+from core.app_journal import begin_request, end_request, finish_request, list_entries, record
 from core.excel_writer import append_calc_to_workbook, ensure_working_workbook, get_written_log
 from core.model_settings import get_active_model, model_settings_payload, set_active_model
 from core.parser import ParseError, parse_report_text, parse_report_text_rules, validate_report
@@ -55,7 +58,46 @@ from core.workbook_factory import (
 
 log = logging.getLogger("montazhpro.api")
 
-app = FastAPI(title="МонтажПро", version="1.0.0")
+
+@asynccontextmanager
+async def _lifespan(_app: FastAPI):
+    host = str(getattr(config, "UVICORN_HOST", "127.0.0.1") or "127.0.0.1")
+    port = int(getattr(config, "UVICORN_PORT", 8000) or 8000)
+    record("startup", f"Запуск на {host}:{port}")
+    yield
+    record("stop", "Остановка приложения")
+
+
+app = FastAPI(title="МонтажПро", version="1.0.0", lifespan=_lifespan)
+
+
+@app.middleware("http")
+async def journal_middleware(request: Request, call_next):
+    tokens = begin_request()
+    started = time.perf_counter()
+    status: int | None = None
+    error = ""
+    try:
+        response = await call_next(request)
+        status = response.status_code
+        return response
+    except Exception as exc:
+        status = 500
+        error = str(exc) or exc.__class__.__name__
+        raise
+    finally:
+        elapsed_ms = int((time.perf_counter() - started) * 1000)
+        try:
+            finish_request(
+                method=request.method,
+                path=request.url.path,
+                status=status,
+                duration_ms=elapsed_ms,
+                client=request.client.host if request.client else "",
+                error=error,
+            )
+        finally:
+            end_request(tokens)
 
 STATIC = config.STATIC_DIR
 STATIC.mkdir(parents=True, exist_ok=True)
@@ -789,6 +831,15 @@ def api_model_put(body: ModelSaveRequest):
         raise HTTPException(422, str(exc)) from exc
     except Exception as exc:
         log.exception("model put failed")
+        raise HTTPException(status_code=500, detail=_client_error(exc)) from exc
+
+
+@app.get("/api/journal")
+def api_journal(kind: str = "", limit: int = 300):
+    try:
+        return {"ok": True, "entries": list_entries(kind=kind, limit=limit)}
+    except Exception as exc:
+        log.exception("journal failed")
         raise HTTPException(status_code=500, detail=_client_error(exc)) from exc
 
 

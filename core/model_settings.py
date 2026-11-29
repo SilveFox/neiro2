@@ -86,6 +86,11 @@ def list_ollama_models(timeout: float = 3.0) -> list[dict[str, Any]]:
         resp = requests.get(tags_url, timeout=timeout)
         resp.raise_for_status()
         data = resp.json()
+    except requests.Timeout:
+        from core.app_journal import note_timeout
+
+        note_timeout(f"Таймаут списка моделей Ollama ({timeout:g} с)")
+        return []
     except (requests.RequestException, ValueError, TypeError):
         return []
     out: list[dict[str, Any]] = []

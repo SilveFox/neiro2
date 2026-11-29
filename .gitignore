@@ -28,6 +28,8 @@ data/written_reports.json
 data/model_settings.json
 data/reports.db
 data/reports.db-*
+data/app_journal.db
+data/app_journal.db-*
 data/reports_test_save.db
 data/reports_test_save.db-*
 

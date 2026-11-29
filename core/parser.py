@@ -864,7 +864,11 @@ def call_ollama(report_text: str, extra_prompt: str = "", timeout: int | None = 
             timeout=timeout or config.OLLAMA_TIMEOUT_SEC,
         )
     except requests.exceptions.Timeout as exc:
-        raise ParseError(f"Таймаут Ollama ({timeout or config.OLLAMA_TIMEOUT_SEC} с)") from exc
+        limit = timeout or config.OLLAMA_TIMEOUT_SEC
+        from core.app_journal import note_timeout
+
+        note_timeout(f"Таймаут Ollama ({limit} с)")
+        raise ParseError(f"Таймаут Ollama ({limit} с)") from exc
     except requests.exceptions.ConnectionError as exc:
         raise ParseError("Не удалось соединиться с Ollama. Проверь, запущен ли сервис.") from exc
 
@@ -883,6 +887,12 @@ def call_ollama(report_text: str, extra_prompt: str = "", timeout: int | None = 
                 json=gen_payload,
                 timeout=timeout or config.OLLAMA_TIMEOUT_SEC,
             )
+        except requests.exceptions.Timeout as exc:
+            limit = timeout or config.OLLAMA_TIMEOUT_SEC
+            from core.app_journal import note_timeout
+
+            note_timeout(f"Таймаут Ollama ({limit} с)")
+            raise ParseError(f"Таймаут Ollama ({limit} с)") from exc
         except requests.exceptions.RequestException as exc:
             raise ParseError(f"Ollama недоступна: {exc}") from exc
         if response.status_code != 200:

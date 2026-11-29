@@ -151,7 +151,7 @@
     if (navToggle) navToggle.setAttribute("aria-expanded", "false");
   }
 
-  const VIEW_NAMES = ["report", "price", "aliases", "settings", "excel-log", "db", "help"];
+  const VIEW_NAMES = ["report", "price", "aliases", "settings", "excel-log", "journal", "db", "help"];
   let currentView = "";
 
   function viewFromHash() {
@@ -186,6 +186,7 @@
       loadModelSettings();
     }
     if (name === "excel-log") loadExcelLog();
+    if (name === "journal") loadJournal();
     if (name === "db") loadDatabaseView();
     closeMobileNav();
     window.scrollTo({ top: 0, behavior: "smooth" });
@@ -1757,6 +1758,81 @@
   }
 
   $("btnRefreshLog").addEventListener("click", loadExcelLog);
+
+  /* -------- app journal -------- */
+  const journalBody = $("journalBody");
+  const journalStatus = $("journalStatus");
+  let journalKind = "";
+
+  function journalKindLabel(kind) {
+    const labels = {
+      startup: "Запуск",
+      stop: "Остановка",
+      visit: "Заход",
+      request: "Запрос",
+      timeout: "Таймаут",
+      error: "Ошибка",
+    };
+    return labels[kind] || kind || "—";
+  }
+
+  function formatDuration(ms) {
+    if (ms == null || ms === "") return "—";
+    const n = Number(ms);
+    if (!Number.isFinite(n)) return "—";
+    if (n < 1000) return `${n} мс`;
+    return `${(n / 1000).toLocaleString("ru-RU", { maximumFractionDigits: 2 })} с`;
+  }
+
+  async function loadJournal() {
+    if (!journalBody) return;
+    if (journalStatus) journalStatus.textContent = "";
+    const params = new URLSearchParams();
+    if (journalKind) params.set("kind", journalKind);
+    try {
+      const res = await fetch(`/api/journal?${params.toString()}`);
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.detail || "Не удалось прочитать журнал");
+      const entries = data.entries || [];
+      journalBody.innerHTML = "";
+      if (!entries.length) {
+        journalBody.innerHTML = `<tr class="empty-row"><td colspan="7">Нет записей</td></tr>`;
+        return;
+      }
+      for (const entry of entries) {
+        const tr = document.createElement("tr");
+        if (entry.kind === "timeout" || entry.kind === "error") tr.classList.add("unmatched");
+        const req = [entry.method, entry.path].filter(Boolean).join(" ");
+        tr.innerHTML = `
+          <td>${escapeHtml((entry.ts || "").replace("T", " "))}</td>
+          <td>${escapeHtml(journalKindLabel(entry.kind))}</td>
+          <td>${escapeHtml(req || "—")}</td>
+          <td class="num">${entry.status == null ? "—" : escapeHtml(String(entry.status))}</td>
+          <td class="num">${escapeHtml(formatDuration(entry.duration_ms))}</td>
+          <td>${escapeHtml(entry.client || "—")}</td>
+          <td>${escapeHtml(entry.message || "—")}</td>`;
+        journalBody.appendChild(tr);
+      }
+    } catch (e) {
+      if (journalStatus) journalStatus.textContent = e.message;
+      journalBody.innerHTML = `<tr class="empty-row"><td colspan="7">${escapeHtml(e.message)}</td></tr>`;
+    }
+  }
+
+  const btnJournalRefresh = $("btnJournalRefresh");
+  if (btnJournalRefresh) btnJournalRefresh.addEventListener("click", loadJournal);
+  const journalFilters = $("journalFilters");
+  if (journalFilters) {
+    journalFilters.addEventListener("click", (event) => {
+      const btn = event.target.closest("[data-journal-kind]");
+      if (!btn) return;
+      journalKind = btn.dataset.journalKind || "";
+      journalFilters.querySelectorAll("[data-journal-kind]").forEach((el) => {
+        el.classList.toggle("active", el === btn);
+      });
+      loadJournal();
+    });
+  }
 
   /* -------- database browser -------- */
   const saveSiteSelect = $("saveSiteSelect");

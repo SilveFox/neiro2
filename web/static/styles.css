@@ -1062,6 +1062,16 @@ textarea {
   font-weight: 650;
 }
 
+.journal-filters {
+  margin: 0 0 12px;
+}
+
+.journal-filters .btn.active {
+  border-color: var(--blue);
+  color: var(--blue);
+  background: var(--blue-soft);
+}
+
 .db-export-card {
   width: min(560px, 100%);
 }
