@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700&family=Source+Sans+3:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/static/styles.css?v=20261129journal" />
+  <link rel="stylesheet" href="/static/styles.css?v=20261202journal" />
 </head>
 <body>
   <header class="topbar">
@@ -32,7 +32,6 @@
       <button type="button" class="nav-link" data-nav="aliases">Алиасы работ</button>
       <button type="button" class="nav-link" data-nav="settings">Настройки</button>
       <button type="button" class="nav-link" data-nav="excel-log">Лог Excel</button>
-      <button type="button" class="nav-link" data-nav="journal">Журнал</button>
       <button type="button" class="nav-link" data-nav="db">База</button>
       <button type="button" class="nav-link" data-nav="help">Инструкция</button>
     </nav>
@@ -322,6 +321,14 @@
           </p>
           <p class="hint" id="modelStatus"></p>
         </div>
+
+        <div class="settings-block">
+          <h2>Журнал</h2>
+          <p class="hint">Запуск и остановка, заходы, время выполнения запросов и таймауты.</p>
+          <div class="btn-row">
+            <button type="button" class="btn outline" data-nav="journal">Открыть журнал</button>
+          </div>
+        </div>
       </div>
     </section>
 
@@ -360,7 +367,10 @@
           <h1>Журнал</h1>
           <p class="lead">Запуск и остановка, заходы на страницу, время выполнения запросов и таймауты.</p>
         </div>
-        <button type="button" class="btn outline" id="btnJournalRefresh">Обновить</button>
+        <div class="btn-row">
+          <button type="button" class="btn outline" data-nav="settings">К настройкам</button>
+          <button type="button" class="btn outline" id="btnJournalRefresh">Обновить</button>
+        </div>
       </div>
       <div class="btn-row journal-filters" id="journalFilters">
         <button type="button" class="btn outline active" data-journal-kind="">Все</button>
@@ -750,6 +760,7 @@
               <li>Тот же выбор таблицы доступен на вкладке «Отчёт» перед датой. Запись идёт в книгу месяца <em>даты отчёта</em> (или в уже выбранную активную с тем же месяцем).</li>
               <li><strong>Модель ИИ</strong> — выбор модели Ollama (список + ручной ввод); сохраняется и сразу используется при разборе.</li>
               <li><strong>Сотрудники</strong> — по одному ФИО на строку; список подставляется в промпт ИИ для узнавания фамилий.</li>
+              <li><strong>Открыть журнал</strong> — запуск, заходы, время запросов и таймауты. Отдельной кнопки в верхней панели нет.</li>
             </ul>
           </section>
 
@@ -920,6 +931,6 @@
     </div>
   </div>
 
-  <script src="/static/app.js?v=20261129journal"></script>
+  <script src="/static/app.js?v=20261202journal"></script>
 </body>
 </html>
