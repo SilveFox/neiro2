@@ -40,6 +40,17 @@ _VOLUME_TRAILING_RE = re.compile(
     rf"[\s(]+{_NUM}\s*({_UNIT_TOKEN})\s*\)?\s*\.?$",
     flags=re.IGNORECASE,
 )
+# «каждые 0,4 м», «через 0,4 м» — шаг крепления в названии, не объём работы.
+_INTERVAL_BEFORE_QTY_RE = re.compile(
+    r"(?:кажды[ейю]|через|шаг(?:ом)?)\s*$",
+    flags=re.IGNORECASE,
+)
+
+
+def _is_fastening_interval(name_before_qty: str) -> bool:
+    return bool(_INTERVAL_BEFORE_QTY_RE.search((name_before_qty or "").strip()))
+
+
 # «15 м жгутование…»
 _VOLUME_LEADING_UNIT_RE = re.compile(
     rf"^\s*{_NUM}\s*({_UNIT_TOKEN})\b\s+(.+)$",
@@ -189,7 +200,7 @@ def analyze_line_quantity(line: str) -> QtyParseResult:
         if not m:
             continue
         name = text[: m.start()].rstrip(" -–—:(").strip()
-        if not name:
+        if not name or _is_fastening_interval(name):
             continue
         unit = _norm_unit(m.group(2) if m.lastindex and m.lastindex >= 2 else None)
         return QtyParseResult(
@@ -215,7 +226,6 @@ def _split_glued_report_text(text: str) -> str:
     """Turn a Word-style one-line report into one job per line."""
     t = (text or "").replace("\u00a0", " ")
     t = t.replace("–", "—").replace("−", "—")
-    t = _attach_orphan_names(t)
     t = re.sub(r"(?<=[а-яё])(?=[А-ЯЁ])", "\n", t)
     t = re.sub(
         r"(?<=\d)\s*(шт\.?|час(?:а|ов)?|ч|м)(?=[А-Яа-яЁёA-Za-z])",
@@ -397,41 +407,6 @@ def resolve_members(members: list[str]) -> list[str]:
     return out
 
 
-def _is_name_only_line(line: str) -> bool:
-    """A paragraph that is only a person's name, not a job line."""
-    text = (line or "").strip()
-    if not text or any(ch.isdigit() for ch in text) or len(text) > 60:
-        return False
-    words = re.findall(r"[А-ЯЁA-Z][а-яёa-z]+", text)
-    if not 1 <= len(words) <= 4:
-        return False
-    if len(re.findall(r"[А-Яа-яЁёA-Za-z]+", text)) != len(words):
-        return False
-    surnames = {surname for surname, _full in _employee_surnames()}
-    keys = [word.lower().replace("ё", "е") for word in words]
-    return any(key in surnames for key in keys)
-
-
-def _attach_orphan_names(text: str) -> str:
-    """«Александр Жмыхов» on its own line belongs to the next report block."""
-    lines = text.splitlines()
-    out: list[str] = []
-    index = 0
-    while index < len(lines):
-        line = lines[index]
-        if _is_name_only_line(line):
-            nxt = index + 1
-            while nxt < len(lines) and not lines[nxt].strip():
-                nxt += 1
-            if nxt < len(lines) and not detect_brigade_from_text(lines[nxt]):
-                out.append(f"{line.strip()} {lines[nxt].strip()}")
-                index = nxt + 1
-                continue
-        out.append(line)
-        index += 1
-    return "\n".join(out)
-
-
 def preprocess_report_text(text: str) -> str:
     """Normalize messy report text before sending to the model.
 
@@ -521,10 +496,13 @@ def strip_volume_from_task_fields(
             m = pattern.search(text)
             if not m:
                 continue
+            head = text[: m.start()].rstrip(" -–—:(").strip()
+            if not head or _is_fastening_interval(head):
+                continue
             found_vol = _to_number(m.group(1))
             if m.lastindex and m.lastindex >= 2 and m.group(2):
                 found_unit = _norm_unit(m.group(2))
-            text = text[: m.start()].rstrip(" -–—:(").strip()
+            text = head
             break
         text = re.sub(r"\s*\(не найдено[^)]*\)\s*$", "", text, flags=re.IGNORECASE).strip()
         return text, found_vol, found_unit
@@ -1113,6 +1091,47 @@ def _drop_banner_jobs(report: dict[str, Any]) -> dict[str, Any]:
     return report
 
 
+def _strip_leading_known_names(line: str) -> str:
+    """Remove a leading brigade from a job title. A line of only names stays."""
+    surnames = {s for s, _ in _employee_surnames()}
+    if not surnames:
+        return line
+    words = (line or "").split()
+    index = 0
+    consumed = 0
+    while index < len(words):
+        core = re.sub(r"^[,;]+|[,;]+$", "", words[index])
+        token = re.sub(r"[^А-Яа-яЁёA-Za-z]", "", core).lower().replace("ё", "е")
+        if not token:
+            if consumed:
+                index += 1
+                continue
+            break
+        if token in surnames or (token == "и" and consumed):
+            consumed += 1
+            index += 1
+            continue
+        if consumed and re.fullmatch(r"(?:[А-ЯA-Z]\.?){1,3}", core):
+            index += 1
+            continue
+        break
+    if consumed == 0 or index >= len(words):
+        return line
+    return " ".join(words[index:]).strip(" ,.;")
+
+
+def _strip_names_from_job_titles(report: dict[str, Any]) -> dict[str, Any]:
+    for worker in report.get("workers") or []:
+        for job in worker.get("performed_jobs") or []:
+            if not isinstance(job, dict):
+                continue
+            for key in ("raw_task_name", "job_description"):
+                cleaned = _strip_leading_known_names(str(job.get(key) or ""))
+                if cleaned:
+                    job[key] = cleaned
+    return report
+
+
 def _finalize_parsed_report(
     validated: dict[str, Any],
     original_text: str,
@@ -1124,6 +1143,7 @@ def _finalize_parsed_report(
     validated = apply_service_type_from_sections(validated, original_text)
     validated = expand_brigade_workers(validated, original_text)
     validated = reconcile_volumes_from_source(validated, original_text)
+    validated = _strip_names_from_job_titles(validated)
 
     if report_date:
         validated["report_date"] = report_date

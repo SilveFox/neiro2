@@ -583,9 +583,12 @@
   function fillPricePickSelect(select, query, keepValue) {
     const names = rankedPriceNames(query);
     const q = (query || "").trim().toLowerCase();
-    const filtered = q
+    let filtered = q
       ? names.filter((n) => n.toLowerCase().includes(q) || pricePickScore(query, n) >= 20)
       : names;
+    if (q && !filtered.length) {
+      filtered = names.filter((n) => pricePickScore(query, n) > 0).slice(0, 30);
+    }
     const current = keepValue || select.value;
     select.innerHTML = `<option value="">Выберите из прайс-листа…</option>`;
     for (const name of filtered) {

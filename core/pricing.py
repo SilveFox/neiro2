@@ -337,7 +337,10 @@ class PriceList:
             service_type: str = "Общее",
     ) -> tuple[PriceItem | None, float]:
         service_type = (service_type or "Общее").strip()
-        candidates = [description or "", raw_task or ""]
+        candidates = []
+        for cand in (description or "", raw_task or ""):
+            if cand and cand not in candidates:
+                candidates.append(cand)
         aliases = get_job_aliases()
 
         # 1) Пробуем алиасы и точное совпадение в рамках service_type
@@ -598,7 +601,7 @@ def calculate_report(report: dict[str, Any], price_list: PriceList | None = None
             # в match() передаём уже очищенный текст и тип услуги
             item, score = pl.match(
                 clean_desc or desc,
-                clean_raw or raw_name,
+                raw_name or clean_raw,
                 service_type=service_type,
             )
 

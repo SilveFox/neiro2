@@ -116,6 +116,39 @@ class ParserTests(unittest.TestCase):
         self.assertEqual(raw, "настройка ЦТВ")
         self.assertEqual(vol, 1)
 
+    def test_fastening_step_is_not_the_job_volume(self):
+        """«каждые 0,4 м» is the fastening step inside the name, not the 15 m volume."""
+        name = "Протяжка витой пары по бетонной стене с креплением каждые 0,4 м"
+        raw, desc, vol, unit = strip_volume_from_task_fields(name, name, 15, "м")
+        self.assertIn("0,4", raw)
+        self.assertIn("0,4", desc)
+        self.assertEqual(vol, 15)
+        self.assertEqual(unit, "м")
+
+        report = {
+            "report_date": "2026-12-09",
+            "workers": [
+                {
+                    "raw_worker_name": "Кузнецов А.С.",
+                    "members": ["Кузнецов А.С."],
+                    "performed_jobs": [
+                        {
+                            "raw_task_name": name,
+                            "job_description": name,
+                            "service_type": "Общее",
+                            "volume": 15,
+                            "unit": "м",
+                        }
+                    ],
+                }
+            ],
+        }
+        calc = calculate_report(report)
+        self.assertEqual(calc.unmatched_count, 0)
+        matched = calc.workers[0].jobs[0].matched_name
+        self.assertIn("бетонной стене", matched.lower())
+        self.assertIn("0,4", matched)
+
     def test_strip_keeps_fiber_range_in_name(self):
         """«сварок 1-7» must not treat «-7» as volume."""
         raw, desc, vol, unit = strip_volume_from_task_fields(
@@ -564,7 +597,29 @@ class RulesParseTests(unittest.TestCase):
         self.assertIn("27", prepared)
         report = parse_report_text_rules(text, report_date="2026-03-16")
         self.assertIn("Жмыхов", report["workers"][0]["raw_worker_name"])
-        self.assertTrue(report["workers"][0]["performed_jobs"])
+        jobs = report["workers"][0]["performed_jobs"]
+        self.assertTrue(jobs)
+        self.assertNotIn("жмыхов", jobs[0]["raw_task_name"].lower())
+
+    def test_brigade_header_is_not_copied_into_first_job(self):
+        text = (
+            "Кузнецов , Карьков\n"
+            "\n"
+            "Протяжка витой пары по занятым стоякам – 10 м.\n"
+            "Протяжка витой пары по бетонной стене с креплением каждые 0,4 м – 15 м.\n"
+        )
+        report = parse_report_text_rules(text, report_date="2026-12-09")
+        worker = report["workers"][0]
+        self.assertIn("Кузнецов", worker["raw_worker_name"])
+        self.assertIn("Карьков", worker["raw_worker_name"])
+        jobs = worker["performed_jobs"]
+        self.assertEqual(len(jobs), 2)
+        self.assertEqual([float(job["volume"]) for job in jobs], [10.0, 15.0])
+        for job in jobs:
+            name = job["raw_task_name"].lower()
+            self.assertNotIn("кузнецов", name)
+            self.assertNotIn("карьков", name)
+        self.assertIn("стоякам", jobs[0]["raw_task_name"].lower())
 
     def test_banner_job_is_dropped_when_real_jobs_exist(self):
         from core.parser import _drop_banner_jobs
