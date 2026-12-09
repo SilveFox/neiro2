@@ -19,7 +19,15 @@ from core.security import safe_worker_label, sanitize_extra_prompt
 REQUIRED_JOB_KEYS = {"raw_task_name", "job_description", "service_type", "volume", "unit"}
 
 # Units used as work volume (NOT «мм», «кг» — those are specs inside the name)
-_UNIT_TOKEN = r"(?:шт\.?|компл\.?|уп\.?|км|м(?![мa-zа-яё])|час(?:а|ов)?|ч(?![а-яa-zё]))"
+_UNIT_TOKEN = (
+    r"(?:шт\.?|компл\.?|уп\.?|км|метр(?:а|ов)?|м(?![мa-zа-яё])|час(?:а|ов)?|ч(?![а-яa-zё]))"
+)
+# «16.03.26», «8.07», «10 . 07. 2026 год» — месяц всегда двумя цифрами, чтобы не съесть «1.5 м».
+_DATE_TOKEN_RE = re.compile(
+    r"\d{1,2}\s*\.\s*\d{2}(?:\s*\.\s*(?:\d{2}|\d{4}))?(?:\s*г(?:од)?)?\.?",
+    flags=re.IGNORECASE,
+)
+_LEADING_DATE_RE = re.compile(rf"^\s*(?:{_DATE_TOKEN_RE.pattern}\s*)+", flags=re.IGNORECASE)
 _NUM = r"(\d+(?:[.,]\d+)?)"
 
 # «работа — 19 шт» / «работа-19шт.»  (НЕ диапазоны вроде «1-7», «8-15»)
@@ -90,7 +98,7 @@ def _norm_unit(unit: str | None) -> str | None:
         return "шт"
     if u == "км":
         return "км"
-    if u == "м":
+    if u.startswith("метр") or u == "м":
         return "м"
     return u
 
@@ -112,16 +120,14 @@ def _is_skip_qty_line(text: str) -> str | None:
     if not t:
         return "empty"
     if _SKIP_QTY_LINE_RE.search(t):
-        # «Заявки по неисправности интернета 7 шт» — работа из прайса/алиасов,
-        # не заголовок раздела. Пропускаем только чистые заголовки без объёма.
-        if _has_explicit_job_volume(t) and re.match(
-            r"^(?:\d+\s+)?заявк", t, flags=re.IGNORECASE
-        ):
-            # bare «2 заявки» / «заявки» without unit qty still a header
-            if not re.search(
-                rf"{_NUM}\s*{_UNIT_TOKEN}\s*\.?$", t, flags=re.IGNORECASE
-            ) and not _VOLUME_IN_NAME_RE.search(t):
-                return "header_or_address"
+        # Адрес или «заявки» без объёма — не работа. Строка с явным объёмом
+        # («… 27 метров», «Заявки по неисправности интернета 7 шт») остаётся работой.
+        if _has_explicit_job_volume(t):
+            if re.match(r"^(?:\d+\s+)?заявк", t, flags=re.IGNORECASE):
+                if not re.search(
+                    rf"{_NUM}\s*{_UNIT_TOKEN}\s*\.?$", t, flags=re.IGNORECASE
+                ) and not _VOLUME_IN_NAME_RE.search(t):
+                    return "header_or_address"
             return None
         return "header_or_address"
     # Pure people header: only known surnames / commas / «и»
@@ -205,9 +211,24 @@ def format_qty_canonical(parsed: QtyParseResult) -> str:
     return f"{parsed.task_name} — {parsed.volume} {unit}"
 
 
+def _split_glued_report_text(text: str) -> str:
+    """Turn a Word-style one-line report into one job per line."""
+    t = (text or "").replace("\u00a0", " ")
+    t = t.replace("–", "—").replace("−", "—")
+    t = _attach_orphan_names(t)
+    t = re.sub(r"(?<=[а-яё])(?=[А-ЯЁ])", "\n", t)
+    t = re.sub(
+        r"(?<=\d)\s*(шт\.?|час(?:а|ов)?|ч|м)(?=[А-Яа-яЁёA-Za-z])",
+        lambda match: match.group(1) + "\n",
+        t,
+        flags=re.IGNORECASE,
+    )
+    return t
+
+
 def collect_qty_hints(source_text: str) -> list[QtyParseResult]:
     hints: list[QtyParseResult] = []
-    for line in (source_text or "").splitlines():
+    for line in _split_glued_report_text(source_text).splitlines():
         parsed = analyze_line_quantity(line)
         if parsed.position != "none" and parsed.volume is not None and parsed.task_name:
             hints.append(parsed)
@@ -376,17 +397,50 @@ def resolve_members(members: list[str]) -> list[str]:
     return out
 
 
+def _is_name_only_line(line: str) -> bool:
+    """A paragraph that is only a person's name, not a job line."""
+    text = (line or "").strip()
+    if not text or any(ch.isdigit() for ch in text) or len(text) > 60:
+        return False
+    words = re.findall(r"[А-ЯЁA-Z][а-яёa-z]+", text)
+    if not 1 <= len(words) <= 4:
+        return False
+    if len(re.findall(r"[А-Яа-яЁёA-Za-z]+", text)) != len(words):
+        return False
+    surnames = {surname for surname, _full in _employee_surnames()}
+    keys = [word.lower().replace("ё", "е") for word in words]
+    return any(key in surnames for key in keys)
+
+
+def _attach_orphan_names(text: str) -> str:
+    """«Александр Жмыхов» on its own line belongs to the next report block."""
+    lines = text.splitlines()
+    out: list[str] = []
+    index = 0
+    while index < len(lines):
+        line = lines[index]
+        if _is_name_only_line(line):
+            nxt = index + 1
+            while nxt < len(lines) and not lines[nxt].strip():
+                nxt += 1
+            if nxt < len(lines) and not detect_brigade_from_text(lines[nxt]):
+                out.append(f"{line.strip()} {lines[nxt].strip()}")
+                index = nxt + 1
+                continue
+        out.append(line)
+        index += 1
+    return "\n".join(out)
+
+
 def preprocess_report_text(text: str) -> str:
     """Normalize messy report text before sending to the model.
 
     - Keep line breaks (multi-block reports).
     - Insert commas between brigade surnames on the first line(s).
+    - Split jobs glued to the previous unit or surname («7штОбмер», «15мМонтаж»).
     - Rewrite qty-before/qty-after lines to canonical «название — N ед».
     """
-    t = (text or "").replace("\u00a0", " ")
-    t = t.replace("–", "—").replace("−", "—")
-    # «шт.настройка» → separate jobs for the model (new line)
-    t = re.sub(r"(шт\.?)\s*(?=[А-Яа-яA-Za-z])", r"\1\n", t, flags=re.IGNORECASE)
+    t = _split_glued_report_text(text)
 
     lines = t.splitlines()
     surnames = {s for s, _ in _employee_surnames()}
@@ -431,6 +485,9 @@ def preprocess_report_text(text: str) -> str:
             continue
         if idx < 3:
             line = _fix_brigade_commas(line)
+        line = _LEADING_DATE_RE.sub("", line).strip(" ,.;")
+        if not line:
+            continue
         parsed = analyze_line_quantity(line)
         out.append(format_qty_canonical(parsed))
     # Collapse runs of blank lines but keep structure
@@ -501,10 +558,16 @@ def detect_brigade_from_text(text: str) -> list[str]:
     surnames = _employee_surnames()
     if not surnames:
         return []
-    # Only scan the leading chunk before first digit / colon-heavy jobs list
-    head = re.split(r"\d|заявк|настрой|монтаж|проклад|подключ|сварк", text, maxsplit=1, flags=re.IGNORECASE)[
-        0
-    ]
+    # Dates are digits («16.03.26 Карандак…»). Cutting the head on the first
+    # digit used to drop the surnames that follow the date.
+    head_zone = _DATE_TOKEN_RE.sub(" ", (text or "")[:500])
+    head_zone = re.sub(r"(?<=[а-яё])(?=[А-ЯЁ])", " ", head_zone)
+    head = re.split(
+        r"заявк|настрой|монтаж|проклад|подключ|сварк|ремонт|обжим|демонтаж|выклад",
+        head_zone,
+        maxsplit=1,
+        flags=re.IGNORECASE,
+    )[0]
     words = re.findall(r"[А-Яа-яЁёA-Za-z]+", head)
     found: list[str] = []
     seen: set[str] = set()
@@ -1030,6 +1093,26 @@ def _jobs_from_rules_text(prepared: str) -> list[dict[str, Any]]:
     return jobs
 
 
+def _drop_banner_jobs(report: dict[str, Any]) -> dict[str, Any]:
+    """Drop a fake job that is really the date-and-names header copied by the model."""
+    for worker in report.get("workers") or []:
+        jobs = worker.get("performed_jobs") or []
+        if len(jobs) < 2:
+            continue
+        kept = []
+        for job in jobs:
+            if not isinstance(job, dict):
+                kept.append(job)
+                continue
+            name = str(job.get("raw_task_name") or job.get("job_description") or "")
+            if _LEADING_DATE_RE.match(name) and len(name) > 30:
+                continue
+            kept.append(job)
+        if kept:
+            worker["performed_jobs"] = kept
+    return report
+
+
 def _finalize_parsed_report(
     validated: dict[str, Any],
     original_text: str,
@@ -1037,6 +1120,7 @@ def _finalize_parsed_report(
     *,
     parse_mode: str,
 ) -> dict[str, Any]:
+    validated = _drop_banner_jobs(validated)
     validated = apply_service_type_from_sections(validated, original_text)
     validated = expand_brigade_workers(validated, original_text)
     validated = reconcile_volumes_from_source(validated, original_text)

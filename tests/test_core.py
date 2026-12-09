@@ -540,6 +540,63 @@ class RulesParseTests(unittest.TestCase):
         with self.assertRaises(ParseError):
             parse_report_text_rules("Карандак В.Е.\nпросто текст без объёма\n")
 
+    def test_rules_parse_date_glued_to_brigade(self):
+        text = (
+            "16.03.26 Карандак, Лошкомойников"
+            "Заявки по неисправности интернета 7шт"
+            "Обмер 2шт"
+            "Монтаж кабеля по стояку 15м"
+        )
+        report = parse_report_text_rules(text, report_date="2026-03-16")
+        workers = report["workers"][0]
+        self.assertGreaterEqual(len(workers.get("members") or []), 2)
+        self.assertIn("Карандак", workers["raw_worker_name"])
+        volumes = sorted(float(job["volume"]) for job in workers["performed_jobs"])
+        self.assertIn(7.0, volumes)
+        self.assertIn(15.0, volumes)
+        names = " ".join(job["raw_task_name"] for job in workers["performed_jobs"]).lower()
+        self.assertNotIn("16.03", names)
+
+    def test_orphan_name_line_joins_next_block(self):
+        text = "Александр Жмыхов\nУл. Площадь Советская прокладка кабеля 27 метров\n"
+        prepared = preprocess_report_text(text)
+        self.assertIn("Жмыхов", prepared.splitlines()[0])
+        self.assertIn("27", prepared)
+        report = parse_report_text_rules(text, report_date="2026-03-16")
+        self.assertIn("Жмыхов", report["workers"][0]["raw_worker_name"])
+        self.assertTrue(report["workers"][0]["performed_jobs"])
+
+    def test_banner_job_is_dropped_when_real_jobs_exist(self):
+        from core.parser import _drop_banner_jobs
+
+        report = {
+            "workers": [
+                {
+                    "raw_worker_name": "Карелин А.С.",
+                    "performed_jobs": [
+                        {
+                            "raw_task_name": "16.03.26. Карелин Пищулин заявки по тв: отключение-19 шт",
+                            "job_description": "шапка",
+                            "service_type": "Общее",
+                            "volume": 1,
+                            "unit": "шт",
+                        },
+                        {
+                            "raw_task_name": "отключение",
+                            "job_description": "отключение",
+                            "service_type": "ТВ",
+                            "volume": 19,
+                            "unit": "шт",
+                        },
+                    ],
+                }
+            ]
+        }
+        cleaned = _drop_banner_jobs(report)
+        jobs = cleaned["workers"][0]["performed_jobs"]
+        self.assertEqual(len(jobs), 1)
+        self.assertEqual(jobs[0]["raw_task_name"], "отключение")
+
     def test_rules_parse_zayavki_with_qty_is_job_not_header(self):
         """«Заявки по неисправности интернета 7 шт» is a priced job (aliases), not a section title."""
         text = (
@@ -557,6 +614,26 @@ class RulesParseTests(unittest.TestCase):
         calc = calculate_report(report)
         # Alias/exact match should find the price row when aliases are loaded
         self.assertGreaterEqual(float(calc.grand_total or 0), 0)
+
+    def test_docx_upload_keeps_paragraphs(self):
+        import io
+        import zipfile
+
+        from web.main import _extract_upload_text
+
+        document = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+  <w:body>
+    <w:p><w:r><w:t>16.03.26 Карандак</w:t></w:r></w:p>
+    <w:p><w:r><w:t>Обжим 2 шт</w:t></w:r></w:p>
+  </w:body>
+</w:document>
+"""
+        buffer = io.BytesIO()
+        with zipfile.ZipFile(buffer, "w") as archive:
+            archive.writestr("word/document.xml", document)
+        text = _extract_upload_text("otchet.docx", buffer.getvalue())
+        self.assertEqual(text, "16.03.26 Карандак\nОбжим 2 шт")
 
 
 if __name__ == "__main__":

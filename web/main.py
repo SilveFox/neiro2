@@ -230,8 +230,21 @@ def _extract_upload_text(filename: str, data: bytes) -> str:
             xml = zf.read("word/document.xml")
         root = ET.fromstring(xml)
         ns = {"w": "http://schemas.openxmlformats.org/wordprocessingml/2006/main"}
-        texts = [t.text for t in root.findall(".//w:t", ns) if t.text]
-        return "".join(texts)
+        paragraphs: list[str] = []
+        for paragraph in root.findall(".//w:p", ns):
+            parts: list[str] = []
+            for node in paragraph.iter():
+                tag = node.tag.rsplit("}", 1)[-1]
+                if tag == "t" and node.text:
+                    parts.append(node.text)
+                elif tag == "tab":
+                    parts.append(" ")
+                elif tag == "br":
+                    parts.append("\n")
+            line = "".join(parts).strip()
+            if line:
+                paragraphs.append(line)
+        return "\n".join(paragraphs)
 
     raise HTTPException(
         422,
