@@ -156,9 +156,10 @@ class WorkerCalc:
 # исправление для подсчета Новиков С.С. (28.07)
 def aggregate_by_matched_name(jobs: list[PricedJob]) -> list[PricedJob]:
     """
-    Универсальная агрегация: для всех работ с одинаковым matched_name,
-    unit и unit_price складывает volume и amount в одну запись.
-    Остальные работы остаются как есть.
+    Сложить работы с одним названием из прайса, единицей и тарифом.
+
+    Для Excel и базы: «Rj 45» и «Rj 11», попавшие в одну позицию, становятся
+    одной строкой с общим количеством. Предпросмотр эту склейку не использует.
     """
     grouped: dict[tuple[str, str, float], list[PricedJob]] = {}
     order: list[tuple[str, str, float]] = []
@@ -638,10 +639,8 @@ def calculate_report(report: dict[str, Any], price_list: PriceList | None = None
                 wc.unmatched.append(pj)
                 unmatched_count += 1
 
-        # АГРЕГАЦИЯ: слить работы с одинаковым matched_name/unit/unit_price
-        wc.jobs = aggregate_by_matched_name(wc.jobs)
-
-        # Пересчитать total и per_person уже по агрегированным jobs
+        # В ответе для экрана каждая исходная работа остаётся своей строкой.
+        # Excel и база склеивают одинаковые позиции прайса отдельно.
         wc.total = round(sum(job.amount or 0.0 for job in wc.jobs), 2)
         wc.per_person = round(wc.total / wc.headcount, 2)
         grand += wc.total

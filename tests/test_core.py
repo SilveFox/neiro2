@@ -116,6 +116,47 @@ class ParserTests(unittest.TestCase):
         self.assertEqual(raw, "настройка ЦТВ")
         self.assertEqual(vol, 1)
 
+    def test_same_price_keeps_distinct_job_rows(self):
+        """Две работы с одной ценой остаются двумя строками, иначе вторая выглядит ненайденной."""
+        report = {
+            "report_date": "2026-12-02",
+            "workers": [
+                {
+                    "raw_worker_name": "Моисеев А.Д.",
+                    "members": ["Моисеев А.Д."],
+                    "performed_jobs": [
+                        {
+                            "raw_task_name": "Обжим коннектора Rj 45",
+                            "job_description": "Обжим коннектора Rj 45",
+                            "service_type": "Общее",
+                            "volume": 7,
+                            "unit": "шт",
+                        },
+                        {
+                            "raw_task_name": "Обжим коннектора Rj 11",
+                            "job_description": "Обжим коннектора Rj 11",
+                            "service_type": "Общее",
+                            "volume": 7,
+                            "unit": "шт",
+                        },
+                    ],
+                }
+            ],
+        }
+        calc = calculate_report(report)
+        self.assertEqual(calc.unmatched_count, 0)
+        names = [job.raw_task_name for job in calc.workers[0].jobs]
+        self.assertEqual(names.count("Обжим коннектора Rj 45"), 1)
+        self.assertEqual(names.count("Обжим коннектора Rj 11"), 1)
+        self.assertTrue(all(job.matched for job in calc.workers[0].jobs))
+
+        from core.pricing import aggregate_by_matched_name
+
+        merged = aggregate_by_matched_name(calc.workers[0].jobs)
+        self.assertEqual(len(merged), 1)
+        self.assertEqual(float(merged[0].volume), 14.0)
+        self.assertIn("RJ-45", merged[0].matched_name or "")
+
     def test_fastening_step_is_not_the_job_volume(self):
         """«каждые 0,4 м» is the fastening step inside the name, not the 15 m volume."""
         name = "Протяжка витой пары по бетонной стене с креплением каждые 0,4 м"

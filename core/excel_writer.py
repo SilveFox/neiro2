@@ -27,7 +27,7 @@ from typing import Any
 import openpyxl
 
 from core import config
-from core.pricing import CalcResult, WorkerCalc
+from core.pricing import CalcResult, WorkerCalc, aggregate_by_matched_name
 from core.workbook_factory import (
     get_active_workbook,
     sanitize_workbook,
@@ -156,7 +156,7 @@ def _write_worker_block(
     """
     members = [m for m in (worker.members or []) if m] or [worker.raw_worker_name]
     n_people = max(1, len(members))
-    jobs = list(worker.jobs)
+    jobs = aggregate_by_matched_name(list(worker.jobs))
 
     r = start_row
     ws.cell(r, config.COL_NUM).value = "№ п/п"

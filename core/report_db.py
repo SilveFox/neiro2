@@ -10,6 +10,7 @@ from typing import Any
 
 from core import config
 from core.model_settings import get_active_model
+from core.pricing import PricedJob, aggregate_by_matched_name
 
 
 def db_path() -> Path:
@@ -223,6 +224,35 @@ def _job_display_name(job: dict[str, Any], calc_job: dict[str, Any] | None = Non
     return "Без названия"
 
 
+def _merge_calc_jobs(jobs: list[Any]) -> list[dict[str, Any]]:
+    """Склеить строки расчёта с одной позицией прайса перед записью в базу."""
+    priced: list[PricedJob] = []
+    for job in jobs:
+        if not isinstance(job, dict):
+            continue
+        price = job.get("unit_price")
+        amount = job.get("amount")
+        try:
+            volume = float(job.get("volume") or 0)
+        except (TypeError, ValueError):
+            volume = 0.0
+        priced.append(
+            PricedJob(
+                raw_task_name=str(job.get("raw_task_name") or job.get("job_description") or ""),
+                job_description=str(job.get("job_description") or job.get("raw_task_name") or ""),
+                matched_name=(str(job["matched_name"]).strip() if job.get("matched_name") else None),
+                service_type=str(job.get("service_type") or "Общее"),
+                volume=volume,
+                unit=str(job.get("unit") or ""),
+                unit_price=None if price is None else float(price),
+                amount=None if amount is None else float(amount),
+                matched=bool(job.get("matched")),
+                match_score=float(job.get("match_score") or 0),
+            )
+        )
+    return [job.__dict__ for job in aggregate_by_matched_name(priced)]
+
+
 def _calc_workers_index(calculation: dict[str, Any] | None) -> list[dict[str, Any]]:
     if not calculation or not isinstance(calculation, dict):
         return []
@@ -267,7 +297,7 @@ def _flatten_for_save(
                 per_f = float(worker["per_person"]) if worker.get("per_person") is not None else None
             except (TypeError, ValueError):
                 per_f = None
-            jobs = worker.get("jobs") or []
+            jobs = _merge_calc_jobs(worker.get("jobs") or [])
         else:
             w_name = _worker_display_name(worker)
             members = worker.get("members") if isinstance(worker.get("members"), list) else []
