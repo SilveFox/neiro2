@@ -186,6 +186,40 @@ def create_site(name: str) -> dict[str, Any]:
         conn.close()
 
 
+def delete_site(site_id: int) -> dict[str, Any]:
+    """Remove a site. Reports that used it stay in the database without a site."""
+    try:
+        sid = int(site_id)
+    except (TypeError, ValueError) as exc:
+        raise ValueError("Некорректный участок") from exc
+    if sid <= 0:
+        raise ValueError("Некорректный участок")
+
+    init_db()
+    conn = connect()
+    try:
+        row = conn.execute("SELECT id, name FROM sites WHERE id = ?", (sid,)).fetchone()
+        if not row:
+            raise ValueError("Участок не найден")
+        released = conn.execute(
+            "SELECT COUNT(*) FROM reports WHERE site_id = ?",
+            (sid,),
+        ).fetchone()[0]
+        conn.execute("UPDATE reports SET site_id = NULL WHERE site_id = ?", (sid,))
+        conn.execute("DELETE FROM sites WHERE id = ?", (sid,))
+        conn.commit()
+        name = str(row["name"])
+        return {
+            "ok": True,
+            "id": sid,
+            "name": name,
+            "released_reports": int(released or 0),
+            "message": f"Участок «{name}» удалён",
+        }
+    finally:
+        conn.close()
+
+
 def _site_name(conn: sqlite3.Connection, site_id: int | None) -> str | None:
     if site_id is None:
         return None

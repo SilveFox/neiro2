@@ -20,7 +20,8 @@
   const btnSelectFile = $("btnSelectFile");
   const btnPaste = $("btnPaste");
   const fileInput = $("fileInput");
-  const dropzone = $("dropzone");
+  const btnPreviewFull = $("btnPreviewFull");
+  const previewCard = document.querySelector(".preview-card");
   const previewBody = $("previewBody");
   const previewMeta = $("previewMeta");
   const previewTotal = $("previewTotal");
@@ -871,10 +872,15 @@
     }
   }
 
+  function markReportFormed(on) {
+    const step = document.querySelector('.step[data-step="4"]');
+    if (step) step.classList.toggle("formed", !!on);
+  }
+
   async function writeExcel() {
     setBusy(true);
     startTimer();
-    setStep(4);
+    markReportFormed(false);
     try {
       const report = reportWithSelectedDate();
       log(`Запись в Excel на дату ${report.report_date}...`);
@@ -892,12 +898,18 @@
       if (!res.ok) {
         log(`Ошибка Excel (${elapsed}): ${data.detail || res.statusText}`);
         setStep(3);
+        markReportFormed(false);
         return;
       }
       if (data.calculation) showCalc(data.calculation);
       if (data.duplicate) {
         log(`Пропуск дубликата (${elapsed}): ${data.message}`);
+        notify(data.message || "Такой отчёт уже записан");
+        setStep(3);
       } else {
+        setStep(4);
+        markReportFormed(true);
+        notify("Отчёт сформирован");
         log(
           `Excel обновлён за ${elapsed}. Книга ${data.year_month || ""}${data.workbook_created ? " (создана)" : ""} лист ${data.day_sheet}, сумма ${data.grand_total}`
         );
@@ -914,6 +926,7 @@
     } catch (e) {
       stopTimer();
       setStep(3);
+      markReportFormed(false);
       log(e.message);
     } finally {
       setBusy(false);
@@ -927,38 +940,39 @@
     jsonEditor.value = "";
     showCalc(null);
     setStep(1);
+    markReportFormed(false);
     log("Предпросмотр очищен");
   }
 
   /* -------- file / clipboard -------- */
   btnSelectFile.addEventListener("click", () => fileInput.click());
-  dropzone.addEventListener("click", () => fileInput.click());
-  dropzone.addEventListener("keydown", (e) => {
-    if (e.key === "Enter" || e.key === " ") {
-      e.preventDefault();
-      fileInput.click();
-    }
-  });
   fileInput.addEventListener("change", () => {
     if (fileInput.files?.[0]) parseFile(fileInput.files[0]);
   });
 
-  ["dragenter", "dragover"].forEach((ev) => {
-    dropzone.addEventListener(ev, (e) => {
-      e.preventDefault();
-      dropzone.classList.add("dragover");
+  function notify(text) {
+    let toast = document.getElementById("toast");
+    if (!toast) {
+      toast = document.createElement("div");
+      toast.id = "toast";
+      toast.className = "toast";
+      toast.setAttribute("role", "status");
+      document.body.appendChild(toast);
+    }
+    toast.textContent = text;
+    toast.hidden = false;
+    clearTimeout(notify.timer);
+    notify.timer = setTimeout(() => {
+      toast.hidden = true;
+    }, 4000);
+  }
+
+  if (btnPreviewFull && previewCard) {
+    btnPreviewFull.addEventListener("click", () => {
+      const on = previewCard.classList.toggle("fullscreen");
+      btnPreviewFull.textContent = on ? "Свернуть" : "На весь экран";
     });
-  });
-  ["dragleave", "drop"].forEach((ev) => {
-    dropzone.addEventListener(ev, (e) => {
-      e.preventDefault();
-      dropzone.classList.remove("dragover");
-    });
-  });
-  dropzone.addEventListener("drop", (e) => {
-    const f = e.dataTransfer?.files?.[0];
-    if (f) parseFile(f);
-  });
+  }
 
   btnPaste.addEventListener("click", async () => {
     try {
@@ -2118,6 +2132,8 @@
     ];
     siteList.innerHTML = "";
     for (const item of items) {
+      const row = document.createElement("div");
+      row.className = "site-row";
       const btn = document.createElement("button");
       btn.type = "button";
       btn.className = `site-item${dbFilter.site === item.value ? " active" : ""}`;
@@ -2128,7 +2144,38 @@
         renderSiteControls();
         loadDbRows();
       });
-      siteList.appendChild(btn);
+      row.appendChild(btn);
+      if (item.value && item.value !== "__none__") {
+        const remove = document.createElement("button");
+        remove.type = "button";
+        remove.className = "btn danger site-delete";
+        remove.title = "Удалить участок";
+        remove.textContent = "✕";
+        remove.addEventListener("click", () => deleteSite(item));
+        row.appendChild(remove);
+      }
+      siteList.appendChild(row);
+    }
+  }
+
+  async function deleteSite(item) {
+    const count = Number(item.count) || 0;
+    const tail = count
+      ? ` Отчёты (${count}) останутся в группе «Без участка».`
+      : "";
+    if (!window.confirm(`Удалить участок «${item.label}»?${tail}`)) return;
+    if (dbSiteStatus) dbSiteStatus.textContent = "";
+    try {
+      const res = await fetch(`/api/sites/${item.value}`, { method: "DELETE" });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.detail || "Не удалось удалить участок");
+      if (dbFilter.site === item.value) dbFilter.site = "";
+      if (saveSiteSelect && saveSiteSelect.value === item.value) saveSiteSelect.value = "";
+      if (dbSiteStatus) dbSiteStatus.textContent = data.message || `Участок «${item.label}» удалён`;
+      await loadSites();
+      await loadDbRows();
+    } catch (e) {
+      if (dbSiteStatus) dbSiteStatus.textContent = e.message;
     }
   }
 

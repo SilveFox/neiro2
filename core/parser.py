@@ -368,7 +368,16 @@ def resolve_employee_name(raw: str) -> str:
 
     parts = name.split()
     surname = parts[0].lower().replace("ё", "е")
-    candidates = [full for sur, full in employees if sur == surname]
+    candidates: list[str] = []
+    seen_full: set[str] = set()
+    for sur, full in employees:
+        if sur != surname:
+            continue
+        person_key = _norm_person_key(full)
+        if person_key in seen_full:
+            continue
+        seen_full.add(person_key)
+        candidates.append(full)
     if not candidates:
         return name
     if len(candidates) == 1:
@@ -531,6 +540,25 @@ def strip_volume_from_task_fields(
     return raw_clean or raw_task_name, desc_clean or job_description, out_vol, out_unit
 
 
+def _is_initial_word(word: str) -> bool:
+    """One letter of «С.П.» / «А». Not a surname and not a job word."""
+    return len(word) == 1 and word.isalpha()
+
+
+def _staff_for_surname(surname_word: str, initials: list[str]) -> str | None:
+    """Pick a штатный ФИО. Initials separate «Жмыхов С.П.» from «Жмыхов А.П.»."""
+    if initials:
+        resolved = resolve_employee_name(f"{surname_word} {' '.join(initials)}")
+        known = {_norm_person_key(full) for _, full in _employee_surnames()}
+        if _norm_person_key(resolved) in known:
+            return resolved
+    surname = surname_word.lower().replace("ё", "е")
+    for sur, full in _employee_surnames():
+        if sur == surname:
+            return full
+    return None
+
+
 def detect_brigade_from_text(text: str) -> list[str]:
     """Surnames of known employees at the start of the report (brigade header)."""
     surnames = _employee_surnames()
@@ -547,21 +575,31 @@ def detect_brigade_from_text(text: str) -> list[str]:
         flags=re.IGNORECASE,
     )[0]
     words = re.findall(r"[А-Яа-яЁёA-Za-z]+", head)
+    surname_keys = {surname for surname, _full in surnames}
     found: list[str] = []
     seen: set[str] = set()
-    for w in words:
-        key = w.lower().replace("ё", "е")
-        if key in {"и", "с", "по", "на", "в"}:
+    index = 0
+    while index < len(words):
+        word = words[index]
+        key = word.lower().replace("ё", "е")
+        if key in surname_keys:
+            initials: list[str] = []
+            nxt = index + 1
+            while nxt < len(words) and _is_initial_word(words[nxt]) and len(initials) < 3:
+                initials.append(words[nxt])
+                nxt += 1
+            person = _staff_for_surname(word, initials)
+            if person and person not in seen:
+                found.append(person)
+                seen.add(person)
+            index = nxt
             continue
-        for surname, full in surnames:
-            if key == surname and full not in seen:
-                found.append(full)
-                seen.add(full)
-                break
-        else:
-            # Stop at first non-surname after we already found people
-            if found:
-                break
+        if _is_initial_word(word) or key in {"и", "с", "по", "на", "в"}:
+            index += 1
+            continue
+        if found:
+            break
+        index += 1
     return found
 
 

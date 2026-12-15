@@ -22,6 +22,7 @@ from core.model_settings import get_active_model, model_settings_payload, set_ac
 from core.parser import ParseError, parse_report_text, parse_report_text_rules, validate_report
 from core.report_db import (
     create_site,
+    delete_site,
     list_reports,
     list_sites,
     load_reports_for_excel,
@@ -509,6 +510,18 @@ def api_sites_create(body: SiteCreateRequest):
         raise HTTPException(status_code=status, detail=str(exc)) from exc
     except Exception as exc:
         log.exception("sites/create failed")
+        raise HTTPException(status_code=500, detail=_client_error(exc)) from exc
+
+
+@app.delete("/api/sites/{site_id}")
+def api_sites_delete(site_id: int):
+    try:
+        return delete_site(site_id)
+    except ValueError as exc:
+        status = 404 if "не найден" in str(exc) else 422
+        raise HTTPException(status_code=status, detail=str(exc)) from exc
+    except Exception as exc:
+        log.exception("sites/delete failed")
         raise HTTPException(status_code=500, detail=_client_error(exc)) from exc
 
 

@@ -315,6 +315,17 @@ class ParserTests(unittest.TestCase):
         self.assertTrue("шт" in out.lower())
         self.assertIn("настройка", out.lower())
 
+    def test_same_surname_with_different_initials_stays_two_people(self):
+        text = (
+            "Жмыхов С.П. Жмыхов А.П.\n"
+            "Заявки по неисправности интернета 7шт\n"
+            "Обмер 2шт\n"
+        )
+        report = parse_report_text_rules(text, report_date="2026-12-14")
+        members = report["workers"][0]["members"]
+        self.assertEqual(members, ["Жмыхов С.П.", "Жмыхов А.П."])
+        self.assertEqual(len(report["workers"][0]["performed_jobs"]), 2)
+
     def test_detect_and_expand_brigade(self):
         text = "Карелин Пищулин заявки по тв: отключение—19 шт"
         self.assertEqual(

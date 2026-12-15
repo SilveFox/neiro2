@@ -10,6 +10,7 @@ from tempfile import TemporaryDirectory
 from core import config
 from core.report_db import (
     create_site,
+    delete_site,
     init_db,
     list_sites,
     load_reports_for_excel,
@@ -109,6 +110,14 @@ class ReportDbBrowserTests(unittest.TestCase):
             query_db_rows(date_from="2026-08-01", date_to="2026-07-01")
         with self.assertRaises(ValueError):
             save_report(REPORT, site_id=999)
+
+        removed = delete_site(south["id"])
+        self.assertEqual(removed["name"], "Юг")
+        self.assertEqual(removed["released_reports"], 1)
+        self.assertEqual(query_db_rows(unassigned=True)["summary"]["reports"], 2)
+        self.assertEqual([s["name"] for s in list_sites()["sites"]], ["Север"])
+        with self.assertRaises(ValueError):
+            delete_site(south["id"])
 
     def test_migrates_old_reports_table(self):
         path = config.REPORTS_DB

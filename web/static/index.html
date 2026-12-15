@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700&family=Source+Sans+3:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/static/styles.css?v=20261202journal" />
+  <link rel="stylesheet" href="/static/styles.css?v=20261216sites" />
 </head>
 <body>
   <header class="topbar">
@@ -70,14 +70,7 @@
             </label>
           </div>
 
-          <div class="dropzone" id="dropzone" tabindex="0">
-            <input type="file" id="fileInput" accept=".txt,.doc,.docx,.xls,.xlsx,.csv" hidden />
-            <svg class="drop-icon" viewBox="0 0 48 48" aria-hidden="true">
-              <path d="M24 8v22M24 8l-7 7M24 8l7 7M10 36h28" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
-            </svg>
-            <p class="drop-title">Перетащите файл сюда</p>
-            <p class="drop-hint">.txt, .doc, .docx, .xls, .xlsx</p>
-          </div>
+          <input type="file" id="fileInput" accept=".txt,.doc,.docx,.xls,.xlsx,.csv" hidden />
 
           <div class="btn-row">
             <button type="button" class="btn primary" id="btnSelectFile">Выбрать файл</button>
@@ -107,7 +100,10 @@
 
         <aside class="preview-card">
           <div class="preview-head">
-            <h2>Предпросмотр расчёта</h2>
+            <div class="preview-head-row">
+              <h2>Предпросмотр расчёта</h2>
+              <button type="button" class="btn outline" id="btnPreviewFull">На весь экран</button>
+            </div>
             <p class="preview-meta" id="previewMeta">Нет данных — загрузите отчёт</p>
           </div>
           <div class="table-wrap">
@@ -526,7 +522,7 @@
                 Без выбора запись в базу попадёт в группу «Без участка».
               </li>
               <li>
-                <strong>Загрузка данных.</strong> Перетащите файл (.txt, .doc, .docx, .xls, .xlsx, .csv), выберите файл, вставьте из буфера или наберите текст в поле.
+                <strong>Загрузка данных.</strong> Выберите файл (.txt, .doc, .docx, .xls, .xlsx, .csv), вставьте из буфера или наберите текст в поле.
               </li>
               <li>
                 <strong>Разобрать через ИИ</strong> или <strong>Разобрать без ИИ</strong>.
@@ -791,6 +787,7 @@
               <li>Название до 80 символов. Повтор с тем же текстом, в том числе другим регистром («Север» и «север»), не создаётся.</li>
               <li>Новый участок сразу появляется в списке слева, в фильтре и в поле «Участок (для базы)» на вкладке «Отчёт».</li>
               <li>Число справа от названия — сколько отчётов уже привязано к этому участку.</li>
+              <li>Кнопка <strong>✕</strong> рядом с участком удаляет его. Отчёты не стираются: они переходят в группу «Без участка».</li>
               <li>Участок в базе и название файла Excel — разные вещи. Книгу месяца по-прежнему создают в «Настройках».</li>
             </ul>
 
@@ -931,6 +928,6 @@
     </div>
   </div>
 
-  <script src="/static/app.js?v=20261209alias"></script>
+  <script src="/static/app.js?v=20261216sites"></script>
 </body>
 </html>
